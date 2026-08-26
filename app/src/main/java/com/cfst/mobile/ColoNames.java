@@ -3,7 +3,7 @@ package com.cfst.mobile;
 import java.util.HashMap;
 import java.util.Map;
 
-/** IATA 机场三字码 → 中文地名（Cloudflare 常见节点，够用即止）。 */
+/** IATA 机场三字码 → 中文地名（https://en.wikipedia.org/wiki/IATA_airport_code）。Cloudflare cf-ray 直接用 IATA 码；表内收录 Cloudflare 常见 Anycast 节点 + 主要枢纽机场。未知码返回空串。 */
 public final class ColoNames {
     private static final Map<String, String> NAMES = new HashMap<>();
 

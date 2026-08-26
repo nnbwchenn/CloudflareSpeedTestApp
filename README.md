@@ -49,7 +49,7 @@
 ## 参数详解
 
 | 参数 | 范围 | 默认 | 含义 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 抽样 IP 数 | 50–1000 | 200 | 从 Cloudflare 全部 `/24` 段（默认 5955 个）中随机抽多少个测。抽多=代表性强但慢 |
 | 并发 | 8–128 | 32 | 同时测多少个 IP 的连接。手机建议 32–64；路由器才需要高 |
 | 测速次数 | 1–10 | 4 | 每个 IP 连几次取平均，掉线不计。首次失败就跳过，省时 |
@@ -78,7 +78,7 @@
    - 跑满 `downloadSeconds` 秒结束，或文件提前读完提前结束。
    - **提前下完**（50MB 在快网下几秒就完了）→ 用 `总字节 / 实际耗时` 当平均速度，避免 EWMA 按 10s 归一化后失真。
 5. **排序** — 按 `downloadBps` 降序，前 30 条塞 RecyclerView 展示。
-6. **地名映射（`ColoNames`）** — 内置 120+ 常见 IATA 三字码（Cloudflare 全球节点 + 三大航 + 中国主要机场）→ 中文城市名（如 `HKG` → `香港·HKG`）。
+6. **地名映射（`ColoNames`）** — Cloudflare `cf-ray` 返回的是 IATA 机场三字码（[维基](https://en.wikipedia.org/wiki/IATA_airport_code)，全球机场通用编码，例如 `HKG`=香港、`NRT`=东京成田、`SJC`=圣何塞）。`ColoNames.java` 内置一份常见三字码 → 中文城市名的查表（云厂商节点 + 主要枢纽机场），遇未知码直接显示原码。
 
 ## 项目结构
 
@@ -139,6 +139,7 @@ A：八成是测速地址（默认 `speed.cloudflare.com`）从你网络不可�
 
 **Q：所有 IP 下载速度都显示 0？**
 A：依次排查：
+
 1. 测速地址 `bytes` 不能 > 50M，否则 Cloudflare 返 403（已踩）。
 2. 测速地址返回非 200（403/404/超时）→ 换个地址。
 3. 手机走了代理/VPN → 关掉再测。
@@ -161,5 +162,6 @@ A：`gradle test` 跑 11 个 JVM 单测（包括 CIDR 抽样、EWMA 数学、排
 - **算法与逻辑移植自 [XIU2/CloudflareSpeedTest](https://github.com/XIU2/CloudflareSpeedTest)** —— 本项目能存在全靠原作者的细致工作。
 - **默认测速文件来自 Cloudflare 官方 [speed.cloudflare.com](https://speed.cloudflare.com/)** —— 公开的下载测速端点，50MB 限制是它自己定的。
 - **CIDR 段来自原仓库 [`ip.txt`](https://raw.githubusercontent.com/XIU2/CloudflareSpeedTest/master/ip.txt)** —— 25 行官方公开的 Cloudflare Anycast 段。
+- **IATA 三字码见 [Wikipedia](https://en.wikipedia.org/wiki/IATA_airport_code)** —— 全球机场通用编码，Cloudflare `cf-ray` 直接用此体系。
 - **协议：MIT**（见 [LICENSE](LICENSE) 文件）。
 - **Bug 反馈 / 改进**：直接 [开 issue](https://github.com/nnbwchenn/CloudflareSpeedTestApp/issues)。
