@@ -1,10 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#F4F1EA</color>
+    <!-- Brand (official Cloudflare logomark: cream + Tangerine/Mango) -->
+    <color name="brand_cream">#FFF1DE</color>
+    <color name="brand_orange">#F6821F</color>
+    <color name="brand_orange_light">#FBAD41</color>
+    <!-- Light semantic tokens; text pairs verified >= 4.5:1 on card -->
+    <color name="bg">#FFF7EA</color>
     <color name="card">#FFFCF7</color>
     <color name="ink">#1C1915</color>
-    <color name="muted">#6E675C</color>
-    <color name="accent">#C45C26</color>
-    <color name="stroke">#E4DDD2</color>
+    <color name="muted">#655D52</color>
+    <color name="accent">#A84A16</color>
+    <color name="accent_container">#A84A16</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="stroke">#E7DCCB</color>
     <color name="rank_fill">#F8E6D8</color>
+    <color name="rank_top_fill">#A84A16</color>
+    <color name="rank_top_text">#FFFFFF</color>
 </resources>

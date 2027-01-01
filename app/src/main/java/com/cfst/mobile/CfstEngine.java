@@ -18,10 +18,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -51,6 +53,9 @@ public final class CfstEngine {
 
     private final CfstConfig cfg;
     private volatile boolean cancelled;
+    /** Live connections/sockets so cancel() can interrupt blocking IO (issue 6/8). */
+    private final Set<HttpURLConnection> activeConns = ConcurrentHashMap.newKeySet();
+    private final Set<Socket> activeSockets = ConcurrentHashMap.newKeySet();
     /** Last download failure reason, for UI display. */
     public volatile String lastDownloadError = "";
 
@@ -58,7 +63,23 @@ public final class CfstEngine {
         this.cfg = cfg;
     }
 
-    public void cancel() { cancelled = true; }
+    public boolean isCancelled() { return cancelled; }
+
+    public void cancel() {
+        cancelled = true;
+        for (HttpURLConnection c : activeConns) {
+            try { c.disconnect(); } catch (Exception ignored) { }
+        }
+        for (Socket sock : activeSockets) {
+            try { sock.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    private void closeConn(HttpURLConnection c) {
+        if (c == null) return;
+        activeConns.remove(c);
+        c.disconnect();
+    }
 
     public List<String> sampleIps(List<String> cidrLines) {
         List<String> lines = new ArrayList<>(cidrLines);
@@ -97,13 +118,26 @@ public final class CfstEngine {
             } else {
                 ranked = downloadTop(pinged, listener);
             }
-            if (!cfg.disableDownload) {
-                ranked.sort(Comparator.comparingDouble((SpeedResult r) -> r.downloadBps).reversed());
-            }
+            sortRanked(ranked, cfg.disableDownload);
             SpeedResult best = ranked.isEmpty() ? null : ranked.get(0);
             listener.onDone(ranked, best);
         } catch (Exception e) {
             listener.onError(e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+    }
+
+    /**
+     * Sort by download speed only if at least one row measured > 0.
+     * If every download failed, keep ping order instead of crowning a
+     * 0-speed row "best by speed" (issue 3). Stable sort keeps ping
+     * order among untested 0-bps rows.
+     */
+    static void sortRanked(List<SpeedResult> ranked, boolean disableDownload) {
+        if (disableDownload) return;
+        boolean anySpeed = false;
+        for (SpeedResult r : ranked) if (r.downloadBps > 0) { anySpeed = true; break; }
+        if (anySpeed) {
+            ranked.sort(Comparator.comparingDouble((SpeedResult r) -> r.downloadBps).reversed());
         }
     }
 
@@ -112,6 +146,7 @@ public final class CfstEngine {
         int n = Math.max(1, Math.min(cfg.routines, 1000));
         ExecutorService pool = Executors.newFixedThreadPool(n);
         AtomicInteger done = new AtomicInteger();
+        AtomicLong lastPhaseNs = new AtomicLong(0);
         AtomicInteger usable = new AtomicInteger();
         int total = ips.size();
         for (String ip : ips) {
@@ -124,7 +159,12 @@ public final class CfstEngine {
                     out.add(row);
                     listener.onPing(row);
                 }
-                listener.onPhase(cfg.httping ? "HTTPing" : "TCPing", d, total, usable.get());
+                long nowNs = System.nanoTime();
+                long prev = lastPhaseNs.get();
+                if (d == total || (nowNs - prev > 100_000_000L
+                        && lastPhaseNs.compareAndSet(prev, nowNs))) {
+                    listener.onPhase(cfg.httping ? "HTTPing" : "TCPing", d, total, usable.get());
+                }
             });
         }
         pool.shutdown();
@@ -142,16 +182,17 @@ public final class CfstEngine {
     static final Comparator<SpeedResult> PING_ORDER = (a, b) -> {
         int c = Float.compare(a.lossRate(), b.lossRate());
         if (c != 0) return c;
-        return Long.compare(a.delayMs, b.delayMs);
+        return Double.compare(a.delayMs, b.delayMs);
     };
 
     static List<SpeedResult> filterDelay(List<SpeedResult> src, int minMs, int maxMs) {
         if (maxMs > 9999 || minMs < 0) return src;
         if (maxMs == 9999 && minMs == 0) return src;
         List<SpeedResult> out = new ArrayList<>();
+        // src is sorted by loss then delay, NOT by delay alone: a low-delay
+        // row can sit behind a high-delay one, so never break early (issue 1).
         for (SpeedResult v : src) {
-            if (v.delayMs > maxMs) break;
-            if (v.delayMs < minMs) continue;
+            if (v.delayMs > maxMs || v.delayMs < minMs) continue;
             out.add(v);
         }
         return out;
@@ -161,7 +202,7 @@ public final class CfstEngine {
         if (maxLoss >= 1f) return src;
         List<SpeedResult> out = new ArrayList<>();
         for (SpeedResult v : src) {
-            if (v.lossRate() > maxLoss) break;
+            if (v.lossRate() > maxLoss) continue;
             out.add(v);
         }
         return out;
@@ -176,6 +217,7 @@ public final class CfstEngine {
         listener.onPhase("下载测速", 0, want, pinged.size());
         for (int i = 0; i < queue && !cancelled; i++) {
             SpeedResult row = pinged.get(i);
+            row.downloadTested = true;
             DownloadSample sample = download(row.ip);
             row.downloadBps = sample.bps;
             if (row.colo.isEmpty()) row.colo = sample.colo;
@@ -192,9 +234,9 @@ public final class CfstEngine {
 
     SpeedResult tcping(String ip) {
         int recv = 0;
-        long total = 0;
+        double total = 0;
         for (int i = 0; i < cfg.pingTimes && !cancelled; i++) {
-            long d = tcpOnce(ip);
+            double d = tcpOnce(ip);
             if (d < 0) {
                 if (i == 0) return null; // first miss → dead, skip remaining pings
                 continue;
@@ -206,21 +248,31 @@ public final class CfstEngine {
         return new SpeedResult(ip, cfg.pingTimes, recv, total / recv, "");
     }
 
-    long tcpOnce(String ip) {
+    double tcpOnce(String ip) {
         long t0 = System.nanoTime();
-        try (Socket s = new Socket()) {
+        Socket s = new Socket();
+        activeSockets.add(s);
+        try {
             s.connect(new InetSocketAddress(ip, cfg.port), 1000);
-            return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+            // Keep sub-ms precision: nearby nodes otherwise tie at 0-2ms (issue 4).
+            return (System.nanoTime() - t0) / 1_000_000d;
         } catch (IOException e) {
             return -1;
+        } finally {
+            activeSockets.remove(s);
+            try { s.close(); } catch (IOException ignored) { }
         }
     }
 
     SpeedResult httping(String ip) {
         String colo = "";
         HttpURLConnection first = null;
+        int ok = 0;
+        double delay = 0;
         try {
+            long t0 = System.nanoTime();
             first = open(ip, "HEAD", 2000, false);
+            if (cfg.pingTimes <= 1) first.setRequestProperty("Connection", "close");
             int code = first.getResponseCode();
             if (!okHttpCode(code)) return null;
             colo = headerColo(first);
@@ -229,14 +281,16 @@ public final class CfstEngine {
                 if (colo.isEmpty()) return null;
             }
             drain(first);
+            // The probe request is a real round trip: count it as the first
+            // sample instead of spending pingTimes+1 requests (issue 11).
+            ok = 1;
+            delay = (System.nanoTime() - t0) / 1_000_000d;
         } catch (Exception e) {
             return null;
         } finally {
-            if (first != null) first.disconnect();
+            closeConn(first);
         }
-        int ok = 0;
-        long delay = 0;
-        for (int i = 0; i < cfg.pingTimes && !cancelled; i++) {
+        for (int i = 1; i < cfg.pingTimes && !cancelled; i++) {
             HttpURLConnection c = null;
             try {
                 long t0 = System.nanoTime();
@@ -245,10 +299,10 @@ public final class CfstEngine {
                 c.getResponseCode();
                 drain(c);
                 ok++;
-                delay += TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+                delay += (System.nanoTime() - t0) / 1_000_000d;
             } catch (Exception ignored) {
             } finally {
-                if (c != null) c.disconnect();
+                closeConn(c);
             }
         }
         if (ok == 0) return null;
@@ -338,11 +392,11 @@ public final class CfstEngine {
             long contentRead = 0;
             long lastContentRead = 0;
             SimpleEwma e = new SimpleEwma();
-            byte[] buf = new byte[1024];
+            byte[] buf = new byte[64 * 1024]; // 1KB meant ~50k reads per 50MB (issue 10)
             InputStream in = conn.getInputStream();
             long contentLength = conn.getContentLengthLong();
             boolean endedEarly = false; // 文件在超时前就下完了（或大小未知下完）
-            while (contentLength != contentRead) {
+            while (contentLength != contentRead && !cancelled) {
                 long now = System.nanoTime();
                 if (now > next) {
                     timeCounter++;
@@ -385,7 +439,7 @@ public final class CfstEngine {
             lastDownloadError = ip + ": " + sb;
             return DownloadSample.zero();
         } finally {
-            if (conn != null) conn.disconnect();
+            closeConn(conn);
         }
     }
 
@@ -405,6 +459,8 @@ public final class CfstEngine {
             https.setSSLSocketFactory(new PinnedFactory(ip, host, cfg.port, timeoutMs));
             https.setHostnameVerifier(forHost(host));
         }
+        activeConns.add(conn);
+        if (cancelled) closeConn(conn);
         return conn;
     }
 
@@ -417,7 +473,10 @@ public final class CfstEngine {
     }
 
     private static HostnameVerifier forHost(String host) {
-        return (h, session) -> host.equalsIgnoreCase(h) || host.equalsIgnoreCase(session.getPeerHost());
+        // Standard certificate hostname check against the real host (the TLS
+        // session is created with host as SNI/peer), not a hand-rolled compare.
+        HostnameVerifier standard = HttpsURLConnection.getDefaultHostnameVerifier();
+        return (h, session) -> standard.verify(host, session);
     }
 
     private static void drain(HttpURLConnection c) {
@@ -433,7 +492,7 @@ public final class CfstEngine {
     }
 
     private static void discard(InputStream in) throws IOException {
-        byte[] buf = new byte[1024];
+        byte[] buf = new byte[8192];
         while (in.read(buf) >= 0) { /* drop */ }
         in.close();
     }
@@ -480,7 +539,12 @@ public final class CfstEngine {
             Socket raw = connectRaw();
             if (autoClose) try { s.close(); } catch (Exception ignored) { }
             SSLSocket ssl = (SSLSocket) delegate.createSocket(raw, sniHost, this.port, true);
-            ssl.setEnabledProtocols(ssl.getSupportedProtocols());
+            // TLS 1.2+ only; supported list may include TLS1.0/1.1 (issue 13).
+            java.util.List<String> modern = new ArrayList<>();
+            for (String proto : ssl.getSupportedProtocols()) {
+                if ("TLSv1.2".equals(proto) || "TLSv1.3".equals(proto)) modern.add(proto);
+            }
+            if (!modern.isEmpty()) ssl.setEnabledProtocols(modern.toArray(new String[0]));
             return ssl;
         }
 

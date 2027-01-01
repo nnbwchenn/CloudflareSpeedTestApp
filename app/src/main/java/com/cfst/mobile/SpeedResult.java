@@ -7,11 +7,14 @@ public final class SpeedResult {
     public final String ip;
     public final int sent;
     public final int received;
-    public final long delayMs;
+    /** Average delay in ms, sub-ms precision kept for sorting; display rounds. */
+    public final double delayMs;
     public String colo;
     public double downloadBps;
+    /** True once a download test was attempted for this row (bps may still be 0). */
+    public boolean downloadTested;
 
-    public SpeedResult(String ip, int sent, int received, long delayMs, String colo) {
+    public SpeedResult(String ip, int sent, int received, double delayMs, String colo) {
         this.ip = ip;
         this.sent = sent;
         this.received = received;
@@ -40,7 +43,7 @@ public final class SpeedResult {
     }
 
     public String summary() {
-        return String.format(Locale.US, "%s  %dms  %.2f MB/s  %s",
+        return String.format(Locale.US, "%s  %.0fms  %.2f MB/s  %s",
                 ip, delayMs, downloadMBps(), coloOrNa());
     }
 }

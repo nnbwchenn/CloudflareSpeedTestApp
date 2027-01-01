@@ -3,6 +3,7 @@ package com.cfst.mobile;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
@@ -12,6 +13,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * IPv6 uses the same last-two-octet shuffle as CFST.
  */
 public final class IpSampler {
+    /** Hard cap so a huge extra CIDR / testAll cannot blow up memory (issue 12). */
+    static final int MAX_SAMPLES = 20000;
     private final Random rng;
     private final boolean testAll;
 
@@ -40,7 +43,9 @@ public final class IpSampler {
                 }
             }
         }
-        return ips;
+        // Overlapping CIDRs (bundled list has nested 172.64.*) must not yield
+        // duplicate IPs that get pinged twice (issue 2).
+        return new ArrayList<>(new LinkedHashSet<>(ips));
     }
 
     static boolean isV4(String ip) {
@@ -61,9 +66,9 @@ public final class IpSampler {
         int minIp = c.first.o4 & c.mask4;
         int hosts = c.hostsInLastOctet();
         int[] ip = {c.first.o1, c.first.o2, c.first.o3, c.first.o4};
-        while (c.contains(ip)) {
+        while (c.contains(ip) && out.size() < MAX_SAMPLES) {
             if (testAll) {
-                for (int i = 0; i <= hosts; i++) {
+                for (int i = 0; i <= hosts && out.size() < MAX_SAMPLES; i++) {
                     out.add(v4(ip[0], ip[1], ip[2], (minIp + i) & 0xff));
                 }
             } else {
@@ -85,7 +90,7 @@ public final class IpSampler {
         }
         byte[] ip = c.first.clone();
         int guard = 0;
-        while (c.contains(ip) && guard++ < 4096) {
+        while (c.contains(ip) && guard++ < 4096 && out.size() < MAX_SAMPLES) {
             ip[15] = (byte) randEnd(255);
             ip[14] = (byte) randEnd(255);
             out.add(c.format(ip));
