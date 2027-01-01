@@ -3,6 +3,7 @@ package com.cfst.mobile;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -11,6 +12,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
+import androidx.core.content.ContextCompat;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -30,6 +32,9 @@ import com.google.android.material.textfield.TextInputEditText;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.text.SimpleDateFormat;
+import java.util.Arrays;
+import java.util.Date;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -37,12 +42,22 @@ import java.util.concurrent.Executors;
 public class MainActivity extends AppCompatActivity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService refreshWorker = Executors.newSingleThreadExecutor();
+    private List<String> bundledSnapshot = new ArrayList<>();
+    private IpListUpdater.IpList ipList;
+    private boolean refreshingIps;
     private final List<SpeedResult> rows = new ArrayList<>();
     private CfstEngine engine;
     private ResultAdapter adapter;
     private List<String> bundledCidrs = new ArrayList<>();
+    private boolean cidrsLoaded;
+    private boolean running;
+    private boolean stopping;
+    private int runId;
 
-    private TextView bestIp, bestMeta, phaseText, emptyHint;
+    private TextView bestIp, bestMeta, phaseText, emptyHint, ipListInfo;
+    private MaterialButton refreshIpBtn;
+    private MaterialButton copyBestBtn;
     private LinearProgressIndicator bar;
     private MaterialButton startBtn, stopBtn;
     private Chip chipIps, chipUsable, chipMode;
@@ -62,6 +77,8 @@ public class MainActivity extends AppCompatActivity {
         bestMeta = findViewById(R.id.bestMeta);
         phaseText = findViewById(R.id.phaseText);
         emptyHint = findViewById(R.id.emptyHint);
+        ipListInfo = findViewById(R.id.ipListInfo);
+        refreshIpBtn = findViewById(R.id.refreshIpBtn);
         bar = findViewById(R.id.progress);
         startBtn = findViewById(R.id.startBtn);
         stopBtn = findViewById(R.id.stopBtn);
@@ -101,24 +118,113 @@ public class MainActivity extends AppCompatActivity {
         httpingSwitch.setOnCheckedChangeListener((b, on) ->
                 chipMode.setText(on ? "HTTP" : "TCP"));
 
+        startBtn.setEnabled(false); // until bundled CIDRs finish loading (issue 7)
         startBtn.setOnClickListener(v -> startRun());
         stopBtn.setOnClickListener(v -> {
+            // Stay in running state until the engine actually finishes, so a
+            // restart cannot race the old run's callbacks (issue 5).
+            stopping = true;
+            stopBtn.setEnabled(false);
+            phaseText.setText("停止中…");
             if (engine != null) engine.cancel();
-            setRunning(false);
-            phaseText.setText("已停止");
         });
-        findViewById(R.id.copyBest).setOnClickListener(v -> {
+        copyBestBtn = findViewById(R.id.copyBest);
+        copyBestBtn.setOnClickListener(v -> {
             CharSequence ip = bestIp.getText();
             if (ip != null && ip.length() > 0 && !"等待测速".contentEquals(ip)) copyIp(ip.toString());
         });
 
+        refreshIpBtn.setOnClickListener(v -> refreshIpList(true));
+
+        View advancedParams = findViewById(R.id.advancedParams);
+        MaterialButton advancedToggle = findViewById(R.id.advancedToggle);
+        advancedToggle.setOnClickListener(v -> {
+            boolean show = advancedParams.getVisibility() != View.VISIBLE;
+            advancedParams.setVisibility(show ? View.VISIBLE : View.GONE);
+            advancedToggle.setText(show ? "高级参数 ▾" : "高级参数 ▸");
+            advancedToggle.setContentDescription(show ? "收起高级参数" : "展开高级参数");
+        });
+
         worker.execute(() -> {
             try {
-                bundledCidrs = CfstEngine.readCidrs(getResources().openRawResource(R.raw.ip));
-                ui.post(this::refreshChip);
+                List<String> loaded = CfstEngine.readCidrs(getResources().openRawResource(R.raw.ip));
+                IpListUpdater.IpList cached = loadCachedIpList();
+                ui.post(() -> {
+                    bundledSnapshot = loaded;
+                    applyIpList(IpListUpdater.choose(null, cached, loaded));
+                    cidrsLoaded = true;
+                    refreshChip();
+                    if (!running) startBtn.setEnabled(true);
+                    // Dynamic update in background; never blocks start (cache/bundled already usable).
+                    refreshIpList(false);
+                });
             } catch (IOException e) {
                 ui.post(() -> phaseText.setText("内置 IP 列表读取失败"));
             }
+        });
+    }
+
+
+    private void applyIpList(IpListUpdater.IpList list) {
+        ipList = list;
+        bundledCidrs = new ArrayList<>(list.cidrs);
+        String src = list.source == IpListUpdater.Source.ONLINE ? "官方 API"
+                : list.source == IpListUpdater.Source.CACHE ? "本地缓存" : "内置";
+        String when = list.fetchedAtMs > 0
+                ? " · " + new SimpleDateFormat("MM-dd HH:mm", Locale.US).format(new Date(list.fetchedAtMs))
+                : "";
+        ipListInfo.setText(String.format(Locale.US, "IP 列表：%s%s · IPv4 %d 段 / IPv6 %d 段",
+                src, when, list.ipv4Count(), list.ipv6Count()));
+    }
+
+    private IpListUpdater.IpList loadCachedIpList() {
+        SharedPreferences sp = getSharedPreferences("ip_list", MODE_PRIVATE);
+        String joined = sp.getString("cidrs", "");
+        if (joined == null || joined.isEmpty()) return null;
+        List<String> cidrs = IpListUpdater.sanitize(Arrays.asList(joined.split("\\n")));
+        if (cidrs.isEmpty()) return null;
+        return new IpListUpdater.IpList(cidrs, IpListUpdater.Source.CACHE, sp.getLong("fetched_at", 0L));
+    }
+
+    private void saveCachedIpList(IpListUpdater.IpList list) {
+        getSharedPreferences("ip_list", MODE_PRIVATE).edit()
+                .putString("cidrs", String.join("\n", list.cidrs))
+                .putLong("fetched_at", list.fetchedAtMs)
+                .apply();
+    }
+
+    /** Manual or startup refresh; failure falls back to cache, then bundled. */
+    private void refreshIpList(boolean manual) {
+        if (refreshingIps || running) return;
+        refreshingIps = true;
+        refreshIpBtn.setEnabled(false);
+        refreshIpBtn.setText("刷新中…");
+        refreshWorker.execute(() -> {
+            IpListUpdater.IpList online = null;
+            String error = null;
+            try {
+                online = new IpListUpdater().fetchOnline();
+                saveCachedIpList(online);
+            } catch (Exception e) {
+                error = e.getMessage() == null ? e.toString() : e.getMessage();
+            }
+            final IpListUpdater.IpList result = online;
+            final String err = error;
+            ui.post(() -> {
+                refreshingIps = false;
+                refreshIpBtn.setText("刷新 IP 列表");
+                refreshIpBtn.setEnabled(!running);
+                if (result != null) {
+                    if (!running) applyIpList(result);
+                    if (manual) Snackbar.make(startBtn, "IP 列表已更新（官方 API）", Snackbar.LENGTH_SHORT).show();
+                } else {
+                    // Keep current cache/bundled list; only surface manual failures.
+                    if (ipList == null) applyIpList(IpListUpdater.choose(null, loadCachedIpList(), bundledSnapshot));
+                    if (manual) Snackbar.make(startBtn, "IP 列表刷新失败，已用"
+                            + (ipList != null && ipList.source == IpListUpdater.Source.CACHE ? "本地缓存" : "内置列表")
+                            + "：" + err, Snackbar.LENGTH_LONG).show();
+                }
+            });
         });
     }
 
@@ -152,18 +258,25 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void startRun() {
+        if (!cidrsLoaded || running) return;
         CfstConfig cfg = readUi();
+        final int myRun = ++runId;
+        stopping = false;
         engine = new CfstEngine(cfg);
+        final CfstEngine myEngine = engine;
         rows.clear();
         adapter.notifyDataSetChanged();
         emptyHint.setVisibility(View.VISIBLE);
+        copyBestBtn.setEnabled(false);
         bestIp.setText("测速中…");
         bestMeta.setText("正在从 Cloudflare 官方网段抽样");
         bar.setIndeterminate(true);
         setRunning(true);
-        worker.execute(() -> engine.run(bundledCidrs, new CfstEngine.Listener() {
+        final List<String> runCidrs = new ArrayList<>(bundledCidrs);
+        worker.execute(() -> myEngine.run(runCidrs, new CfstEngine.Listener() {
             @Override public void onPhase(String phase, int done, int total, int usable) {
                 ui.post(() -> {
+                    if (myRun != runId) return;
                     phaseText.setText(total > 0
                             ? String.format(Locale.US, "%s  %d/%d", phase, done, total)
                             : phase);
@@ -186,26 +299,28 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onPing(SpeedResult row) { }
 
             @Override public void onDownload(SpeedResult row) {
-                ui.post(() -> upsert(row));
+                ui.post(() -> { if (myRun == runId) upsert(row); });
             }
 
             @Override public void onDone(List<SpeedResult> ranked, SpeedResult best) {
                 ui.post(() -> {
+                    if (myRun != runId) return;
                     rows.clear();
                     int n = Math.min(ranked.size(), 30);
                     rows.addAll(ranked.subList(0, n));
                     adapter.notifyDataSetChanged();
                     emptyHint.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
+                    copyBestBtn.setEnabled(best != null);
                     if (best == null) {
                         bestIp.setText("无可用 IP");
                         bestMeta.setText("放宽延迟上限或换测速地址再试");
                     } else {
                         bestIp.setText(best.ip);
                         String meta = String.format(Locale.US,
-                                "延迟 %d ms · 丢包 %.0f%% · %.2f MB/s · %s",
+                                "延迟 %.0f ms · 丢包 %.0f%% · %.2f MB/s · %s",
                                 best.delayMs, best.lossRate() * 100, best.downloadMBps(), best.location());
-                        if (best.downloadMBps() <= 0 && engine.lastDownloadError.length() > 0) {
-                            String err = engine.lastDownloadError;
+                        if (best.downloadMBps() <= 0 && myEngine.lastDownloadError.length() > 0) {
+                            String err = myEngine.lastDownloadError;
                             if (err.length() > 120) err = err.substring(0, 120);
                             meta += "\n下载失败：" + err;
                         }
@@ -213,14 +328,25 @@ public class MainActivity extends AppCompatActivity {
                     }
                     bar.setIndeterminate(false);
                     bar.setProgress(bar.getMax());
-                    phaseText.setText("完成，最优已按下载速度排序");
+                    if (stopping) {
+                        phaseText.setText("已停止");
+                    } else if (cfg.disableDownload) {
+                        phaseText.setText("完成，已按延迟排序");
+                    } else if (best != null && best.downloadBps > 0) {
+                        phaseText.setText("完成，最优已按下载速度排序");
+                    } else {
+                        phaseText.setText("完成，下载测速无可用结果，已按延迟排序");
+                    }
+                    stopping = false;
                     setRunning(false);
                 });
             }
 
             @Override public void onError(String message) {
                 ui.post(() -> {
+                    if (myRun != runId) return;
                     phaseText.setText(message);
+                    stopping = false;
                     setRunning(false);
                     Snackbar.make(startBtn, message, Snackbar.LENGTH_LONG).show();
                 });
@@ -242,8 +368,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setRunning(boolean on) {
-        startBtn.setEnabled(!on);
+        running = on;
+        startBtn.setEnabled(!on && cidrsLoaded);
         stopBtn.setEnabled(on);
+        refreshIpBtn.setEnabled(!on && !refreshingIps);
         threadSlider.setEnabled(!on);
         pingSlider.setEnabled(!on);
         dnSlider.setEnabled(!on);
@@ -263,6 +391,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         if (engine != null) engine.cancel();
         worker.shutdownNow();
+        refreshWorker.shutdownNow();
         super.onDestroy();
     }
 
@@ -285,21 +414,30 @@ public class MainActivity extends AppCompatActivity {
         public void onBindViewHolder(@NonNull VH h, int pos) {
             SpeedResult r = data.get(pos);
             h.rank.setText(String.valueOf(pos + 1));
+            boolean top = pos < 3;
+            h.rank.setBackgroundResource(top ? R.drawable.rank_bg_top : R.drawable.rank_bg);
+            h.rank.setTextColor(ContextCompat.getColor(h.itemView.getContext(),
+                    top ? R.color.rank_top_text : R.color.accent));
             h.ip.setText(r.ip);
-            h.meta.setText(String.format(Locale.US, "%d ms · 丢包 %.0f%% · %.2f MB/s · %s",
-                    r.delayMs, r.lossRate() * 100, r.downloadMBps(), r.location()));
+            h.meta.setText(String.format(Locale.US, "%.0f ms · 丢包 %.0f%% · %s",
+                    r.delayMs, r.lossRate() * 100, r.location()));
+            h.speed.setText(String.format(Locale.US, "%.2f", r.downloadMBps()));
+            h.itemView.setContentDescription(String.format(Locale.US,
+                    "第 %d 名 %s，速度 %.2f MB/s，延迟 %.0f 毫秒，点按复制",
+                    pos + 1, r.ip, r.downloadMBps(), r.delayMs));
             h.itemView.setOnClickListener(v -> click.on(r.ip));
         }
 
         @Override public int getItemCount() { return data.size(); }
 
         static final class VH extends RecyclerView.ViewHolder {
-            final TextView rank, ip, meta;
+            final TextView rank, ip, meta, speed;
             VH(View v) {
                 super(v);
                 rank = v.findViewById(R.id.rank);
                 ip = v.findViewById(R.id.ip);
                 meta = v.findViewById(R.id.meta);
+                speed = v.findViewById(R.id.speed);
             }
         }
     }

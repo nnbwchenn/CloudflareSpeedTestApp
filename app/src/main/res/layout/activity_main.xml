@@ -25,7 +25,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipToPadding="false"
-        android:padding="16dp"
+        android:padding="@dimen/page_padding"
         android:paddingBottom="32dp"
         app:layout_behavior="@string/appbar_scrolling_view_behavior">
 
@@ -39,7 +39,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="14dp"
                 app:cardBackgroundColor="@color/card"
-                app:cardCornerRadius="24dp"
+                app:cardCornerRadius="@dimen/radius_card"
                 app:cardElevation="0dp"
                 app:strokeColor="@color/stroke"
                 app:strokeWidth="1dp">
@@ -48,15 +48,22 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="20dp">
+                    android:padding="@dimen/card_padding">
+
+                    <ImageView
+                        android:layout_width="54dp"
+                        android:layout_height="36dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_cloud_mark" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
                         android:text="最优 IP"
                         android:textAllCaps="true"
                         android:textColor="@color/muted"
-                        android:textSize="12sp"
+                        android:textSize="@dimen/text_caption"
                         android:letterSpacing="0.12" />
 
                     <TextView
@@ -67,7 +74,7 @@
                         android:fontFamily="monospace"
                         android:text="等待测速"
                         android:textColor="@color/ink"
-                        android:textSize="28sp"
+                        android:textSize="@dimen/text_display"
                         android:textStyle="bold" />
 
                     <TextView
@@ -77,10 +84,12 @@
                         android:layout_marginTop="4dp"
                         android:text="从官方 Cloudflare 网段抽样，测延迟再测下载"
                         android:textColor="@color/muted"
-                        android:textSize="13sp" />
+                        android:textSize="@dimen/text_body" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/copyBest"
+                        android:enabled="false"
+                        android:minHeight="48dp"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -99,6 +108,8 @@
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipIps"
                     style="@style/Widget.Material3.Chip.Assist"
+                    android:clickable="false"
+                    android:focusable="false"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="IP —" />
@@ -106,6 +117,8 @@
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipUsable"
                     style="@style/Widget.Material3.Chip.Assist"
+                    android:clickable="false"
+                    android:focusable="false"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="可用 0" />
@@ -113,26 +126,56 @@
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipMode"
                     style="@style/Widget.Material3.Chip.Assist"
+                    android:clickable="false"
+                    android:focusable="false"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="TCP" />
             </com.google.android.material.chip.ChipGroup>
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/ipListInfo"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="IP 列表：内置"
+                    android:textColor="@color/muted"
+                    android:textSize="@dimen/text_caption" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/refreshIpBtn"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="刷新 IP 列表"
+                    android:textAllCaps="false"
+                    android:textColor="@color/accent" />
+            </LinearLayout>
+
             <TextView
                 android:id="@+id/phaseText"
+                android:accessibilityLiveRegion="polite"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
                 android:text="准备就绪"
                 android:textColor="@color/muted"
-                android:textSize="13sp" />
+                android:textSize="@dimen/text_body" />
 
             <com.google.android.material.progressindicator.LinearProgressIndicator
                 android:id="@+id/progress"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                app:indicatorColor="@color/accent"
+                app:indicatorColor="@color/brand_orange"
                 app:trackColor="@color/stroke"
                 app:trackCornerRadius="8dp"
                 app:trackThickness="6dp" />
@@ -146,208 +189,38 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/startBtn"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="@dimen/button_height"
                     android:layout_marginEnd="8dp"
                     android:layout_weight="1"
                     android:text="开始测速"
                     android:textAllCaps="false"
-                    app:backgroundTint="@color/accent"
-                    app:cornerRadius="16dp" />
+                    app:backgroundTint="@color/accent_container"
+                    android:textColor="@color/on_accent"
+                    app:cornerRadius="@dimen/radius_button" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/stopBtn"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="@dimen/button_height"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
                     android:enabled="false"
                     android:text="停止"
                     android:textAllCaps="false"
                     android:textColor="@color/ink"
-                    app:cornerRadius="16dp"
+                    app:cornerRadius="@dimen/radius_button"
                     app:strokeColor="@color/stroke" />
             </LinearLayout>
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:text="参数"
-                android:textColor="@color/ink"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/httpingSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="HTTP 延迟（默认 TCP）"
-                android:textColor="@color/ink" />
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/downloadSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="下载测速"
-                android:textColor="@color/ink" />
-
-            <TextView
-                android:id="@+id/sampleLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="抽样 200 个 IP"
-                android:textColor="@color/muted" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sampleSlider"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:stepSize="50"
-                android:value="200"
-                android:valueFrom="50"
-                android:valueTo="1000"
-                app:thumbTint="@color/accent"
-                app:trackColorActive="@color/accent" />
-
-            <TextView
-                android:id="@+id/threadLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="并发 32"
-                android:textColor="@color/muted" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/threadSlider"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:stepSize="8"
-                android:value="32"
-                android:valueFrom="8"
-                android:valueTo="128"
-                app:thumbTint="@color/accent"
-                app:trackColorActive="@color/accent" />
-
-            <TextView
-                android:id="@+id/pingLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="测速次数 4"
-                android:textColor="@color/muted" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/pingSlider"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:stepSize="1"
-                android:value="4"
-                android:valueFrom="1"
-                android:valueTo="10"
-                app:thumbTint="@color/accent"
-                app:trackColorActive="@color/accent" />
-
-            <TextView
-                android:id="@+id/dnLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="下载前 10 个"
-                android:textColor="@color/muted" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/dnSlider"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:stepSize="1"
-                android:value="10"
-                android:valueFrom="3"
-                android:valueTo="20"
-                app:thumbTint="@color/accent"
-                app:trackColorActive="@color/accent" />
-
-            <TextView
-                android:id="@+id/tlLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="延迟上限 10000 ms"
-                android:textColor="@color/muted" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/tlSlider"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:stepSize="50"
-                android:value="10000"
-                android:valueFrom="50"
-                android:valueTo="10000"
-                app:thumbTint="@color/accent"
-                app:trackColorActive="@color/accent" />
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:hint="测速地址"
-                app:boxBackgroundMode="outline"
-                app:boxCornerRadiusBottomEnd="14dp"
-                app:boxCornerRadiusBottomStart="14dp"
-                app:boxCornerRadiusTopEnd="14dp"
-                app:boxCornerRadiusTopStart="14dp">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/urlInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:inputType="textUri"
-                    android:text="https://speed.cloudflare.com/__down?bytes=50000000" />
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:hint="地区码（HTTPing，如 HKG,NRT,SJC）"
-                app:boxBackgroundMode="outline"
-                app:boxCornerRadiusBottomEnd="14dp"
-                app:boxCornerRadiusBottomStart="14dp"
-                app:boxCornerRadiusTopEnd="14dp"
-                app:boxCornerRadiusTopStart="14dp">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/coloInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:inputType="textCapCharacters" />
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:hint="额外 IP / CIDR（逗号分隔）"
-                app:boxBackgroundMode="outline"
-                app:boxCornerRadiusBottomEnd="14dp"
-                app:boxCornerRadiusBottomStart="14dp"
-                app:boxCornerRadiusTopEnd="14dp"
-                app:boxCornerRadiusTopStart="14dp">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/extraIpInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:inputType="text" />
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp"
                 android:text="结果"
                 android:textColor="@color/ink"
-                android:textSize="16sp"
+                android:textSize="@dimen/text_title"
                 android:textStyle="bold" />
 
             <TextView
@@ -363,6 +236,193 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:nestedScrollingEnabled="false" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/advancedToggle"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="start|center_vertical"
+                android:minHeight="48dp"
+                android:text="高级参数 ▸"
+                android:textAllCaps="false"
+                android:textColor="@color/accent"
+                android:textSize="@dimen/text_title" />
+
+            <LinearLayout
+                android:id="@+id/advancedParams"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/httpingSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="HTTP 延迟（默认 TCP）"
+                    android:textColor="@color/ink" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/downloadSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="下载测速"
+                    android:textColor="@color/ink" />
+
+                <TextView
+                    android:id="@+id/sampleLabel"
+                    android:labelFor="@+id/sampleSlider"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="抽样 200 个 IP"
+                    android:textColor="@color/muted" />
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sampleSlider"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:stepSize="50"
+                    android:value="200"
+                    android:valueFrom="50"
+                    android:valueTo="1000"
+                    app:thumbTint="@color/accent"
+                    app:trackColorActive="@color/accent" />
+
+                <TextView
+                    android:id="@+id/threadLabel"
+                    android:labelFor="@+id/threadSlider"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="并发 32"
+                    android:textColor="@color/muted" />
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/threadSlider"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:stepSize="8"
+                    android:value="32"
+                    android:valueFrom="8"
+                    android:valueTo="128"
+                    app:thumbTint="@color/accent"
+                    app:trackColorActive="@color/accent" />
+
+                <TextView
+                    android:id="@+id/pingLabel"
+                    android:labelFor="@+id/pingSlider"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="测速次数 4"
+                    android:textColor="@color/muted" />
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/pingSlider"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:stepSize="1"
+                    android:value="4"
+                    android:valueFrom="1"
+                    android:valueTo="10"
+                    app:thumbTint="@color/accent"
+                    app:trackColorActive="@color/accent" />
+
+                <TextView
+                    android:id="@+id/dnLabel"
+                    android:labelFor="@+id/dnSlider"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="下载前 10 个"
+                    android:textColor="@color/muted" />
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/dnSlider"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:stepSize="1"
+                    android:value="10"
+                    android:valueFrom="3"
+                    android:valueTo="20"
+                    app:thumbTint="@color/accent"
+                    app:trackColorActive="@color/accent" />
+
+                <TextView
+                    android:id="@+id/tlLabel"
+                    android:labelFor="@+id/tlSlider"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="延迟上限 10000 ms"
+                    android:textColor="@color/muted" />
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/tlSlider"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:stepSize="50"
+                    android:value="10000"
+                    android:valueFrom="50"
+                    android:valueTo="10000"
+                    app:thumbTint="@color/accent"
+                    app:trackColorActive="@color/accent" />
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="测速地址"
+                    app:boxBackgroundMode="outline"
+                    app:boxCornerRadiusBottomEnd="14dp"
+                    app:boxCornerRadiusBottomStart="14dp"
+                    app:boxCornerRadiusTopEnd="14dp"
+                    app:boxCornerRadiusTopStart="14dp">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/urlInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="textUri"
+                        android:text="https://speed.cloudflare.com/__down?bytes=50000000" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:hint="地区码（HTTPing，如 HKG,NRT,SJC）"
+                    app:boxBackgroundMode="outline"
+                    app:boxCornerRadiusBottomEnd="14dp"
+                    app:boxCornerRadiusBottomStart="14dp"
+                    app:boxCornerRadiusTopEnd="14dp"
+                    app:boxCornerRadiusTopStart="14dp">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/coloInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="textCapCharacters" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:hint="额外 IP / CIDR（逗号分隔）"
+                    app:boxBackgroundMode="outline"
+                    app:boxCornerRadiusBottomEnd="14dp"
+                    app:boxCornerRadiusBottomStart="14dp"
+                    app:boxCornerRadiusTopEnd="14dp"
+                    app:boxCornerRadiusTopStart="14dp">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/extraIpInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="text" />
+                </com.google.android.material.textfield.TextInputLayout>
+            </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>
