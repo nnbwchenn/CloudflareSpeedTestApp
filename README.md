@@ -27,9 +27,9 @@
 
 ## 截图
 
-![浅色与深色界面预览](docs/screenshots/ui-light-dark-mockup.png)
+![浅色与深色界面预览](https://raw.githubusercontent.com/nnbwchenn/CloudflareSpeedTestApp/optimize-20270101/docs/screenshots/ui-light-dark-mockup.svg)
 
-![应用图标预览](docs/screenshots/app-icon-preview.png)
+![应用图标预览](https://raw.githubusercontent.com/nnbwchenn/CloudflareSpeedTestApp/optimize-20270101/docs/screenshots/app-icon-preview.svg)
 
 > 注：以上为界面与图标模拟预览图，待真机截图替换；实际效果以安装后的 App 为准。
 
